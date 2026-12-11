@@ -24,7 +24,9 @@ DEFAULT_THRESHOLDS = {ch: (0, 255) for ch in CHANNELS}
 def image_parser():
     parser = argparse.ArgumentParser()
     parser.add_argument("--image", default=str(IMAGE_FILE), help=f"photo to work on (default {IMAGE_FILE.name})")
-    parser.add_argument("--inline", action="store_true", help="show the result without desktop windows")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--inline", action="store_true", help="show the result without desktop windows")
+    mode.add_argument("--widgets", action="store_true", help="display interactive notebook controls")
     return parser
 
 

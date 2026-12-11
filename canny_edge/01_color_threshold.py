@@ -108,11 +108,31 @@ def label(img, text, org, color=(255, 255, 255)):
     cv2.putText(img, text, org, cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 1, cv2.LINE_AA)
 
 
+def show_notebook(image):
+    from notebook_ui import ImagePair, slider, tune
+
+    saved = load_thresholds() or DEFAULT_THRESHOLDS
+    controls = {ch: slider(ch, saved[ch], 0, 255) for ch in CHANNELS}
+    view = ImagePair(image, "Photo")
+
+    def preview(settings):
+        mask = threshold_mask(image, settings)
+        result = cv2.bitwise_and(image, image, mask=mask)
+        kept = 100 * np.count_nonzero(mask) / mask.size
+        view.update(result, f"Pixels in range: {kept:.1f}%")
+
+    tune(controls, preview, save_thresholds, [view.widget])
+
+
 def main():
     parser = image_parser()
     parser.add_argument("--rgb", nargs=6, type=int, metavar=("R_MIN", "R_MAX", "G_MIN", "G_MAX", "B_MIN", "B_MAX"))
     args = parser.parse_args()
     image = load_image(args.image)
+    if args.widgets:
+        show_notebook(image)
+        return
+
     if args.inline:
         import matplotlib.pyplot as plt
 

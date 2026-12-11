@@ -23,6 +23,7 @@ from common import (
 )
 
 DEFAULTS = {"ksize": 5, "sigma_x10": 0}
+FIGURE = "Gaussian blur"
 MAX_KSIZE = 51
 SURFACE_STEP = 6  # plot every 6th pixel so the 3D surface redraws quickly while the slider moves
 
@@ -46,9 +47,9 @@ def draw_surface(ax, gray, title):
     ax.set_title(title)
 
 
-def build_ui(gray, ksize, *, interactive=True, sigma=0):
+def build_ui(gray, ksize, *, interactive=True, sigma=0, figsize=(12, 8)):
     """Return (fig, update, save). update(ksize) redraws the right half; save() writes blur.csv."""
-    fig = plt.figure("Gaussian blur", figsize=(12, 8))
+    fig = plt.figure(FIGURE, figsize=figsize)
     ax_img_l = fig.add_subplot(2, 2, 1)
     ax_img_r = fig.add_subplot(2, 2, 2)
     ax_3d_l = fig.add_subplot(2, 2, 3, projection="3d")
@@ -64,6 +65,10 @@ def build_ui(gray, ksize, *, interactive=True, sigma=0):
 
     state = {"ksize": ksize}
 
+    def copy_view(source, target):
+        roll = {"roll": source.roll} if hasattr(source, "roll") else {}
+        target.view_init(source.elev, source.azim, **roll)
+
     def update(value):
         k = max(1, int(round(value))) | 1
         state["ksize"] = k
@@ -73,9 +78,8 @@ def build_ui(gray, ksize, *, interactive=True, sigma=0):
         ax_img_r.axis("off")
         label = "no blur" if k == 1 else f"kernel={k}  sigma={sigma or sigma_of(k):.1f}"
         ax_img_r.set_title(f"Gaussian blur  {label}")
-        elev, azim = ax_3d_r.elev, ax_3d_r.azim
         draw_surface(ax_3d_r, blurred, f"after blur ({label})")
-        ax_3d_r.view_init(elev, azim)
+        copy_view(ax_3d_l, ax_3d_r)
         fig.canvas.draw_idle()
 
     def save(_event=None):
@@ -83,6 +87,17 @@ def build_ui(gray, ksize, *, interactive=True, sigma=0):
         fig.suptitle(f"Saved kernel={state['ksize']} to {BLUR_FILE.name}", color="green", fontsize=10, y=0.995)
         fig.canvas.draw_idle()
         print("Saved:", state["ksize"])
+
+    # Keep the two surfaces looking from the same direction.
+    def sync_view(event):
+        if event.inaxes is ax_3d_l:
+            copy_view(ax_3d_l, ax_3d_r)
+            fig.canvas.draw_idle()
+        elif event.inaxes is ax_3d_r:
+            copy_view(ax_3d_r, ax_3d_l)
+            fig.canvas.draw_idle()
+
+    fig.canvas.mpl_connect("motion_notify_event", lambda e: sync_view(e) if e.button == 1 else None)
 
     if not interactive:
         update(ksize)
@@ -94,26 +109,33 @@ def build_ui(gray, ksize, *, interactive=True, sigma=0):
     button = Button(fig.add_axes([0.78, 0.03, 0.1, 0.05]), "Save")
     button.on_clicked(save)
 
-    # Keep the two surfaces looking from the same direction.
-    def sync_view(event):
-        if event.inaxes is ax_3d_l:
-            ax_3d_r.view_init(ax_3d_l.elev, ax_3d_l.azim)
-            fig.canvas.draw_idle()
-        elif event.inaxes is ax_3d_r:
-            ax_3d_l.view_init(ax_3d_r.elev, ax_3d_r.azim)
-            fig.canvas.draw_idle()
-
     def on_key(event):
         if event.key == "s":
             save()
         elif event.key in ("q", "escape"):
             plt.close(fig)
 
-    fig.canvas.mpl_connect("motion_notify_event", lambda e: sync_view(e) if e.button == 1 else None)
     fig.canvas.mpl_connect("key_press_event", on_key)
     fig._widgets = (slider, button)  # keep references so the widgets stay responsive
     update(ksize)
     return fig, update, save
+
+
+def show_notebook(gray, ksize, sigma_x10):
+    import ipywidgets as widgets
+
+    from notebook_ui import figure_canvas, slider, tune
+
+    plt.close(FIGURE)
+    with plt.ioff():
+        fig, update, _ = build_ui(gray, ksize, interactive=False, sigma=sigma_x10 / 10, figsize=(7.2, 5.8))
+    controls = {"ksize": slider("Kernel (pixels)", ksize, 1, MAX_KSIZE, step=2)}
+
+    def save(settings):
+        save_values(BLUR_FILE, {**settings, "sigma_x10": sigma_x10})
+
+    tune(controls, lambda values: update(values["ksize"]), save,
+         [widgets.HTML("Drag either 3D plot to rotate both."), figure_canvas(fig)])
 
 
 def main():
@@ -124,7 +146,10 @@ def main():
     saved = load_values(BLUR_FILE, DEFAULTS)
     gray = to_gray(load_image(args.image), thresholds)
     ksize = min(MAX_KSIZE, max(1, args.ksize or saved["ksize"]) | 1)
-    if args.inline:
+    if args.widgets:
+        show_notebook(gray, ksize, saved["sigma_x10"])
+        return
+    elif args.inline:
         _, _, save = build_ui(gray, ksize, interactive=False, sigma=saved["sigma_x10"] / 10)
         save()
     else:

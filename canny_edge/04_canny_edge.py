@@ -29,6 +29,23 @@ BLUR_DEFAULTS = {"ksize": 5, "sigma_x10": 0}
 CANNY_DEFAULTS = {"low": 50, "high": 150}
 
 
+def show_notebook(blurred, kernel, saved):
+    from notebook_ui import ImagePair, slider, tune
+
+    controls = {"thresholds": slider("Lower / higher", (saved["low"], saved["high"]), 0, 255)}
+    view = ImagePair(blurred, f"Blurred (kernel={kernel})")
+
+    def preview(settings):
+        low, high = settings["thresholds"]
+        view.update(cv2.Canny(blurred, low, high), f"Canny edges: {low} / {high}")
+
+    def save(settings):
+        low, high = settings["thresholds"]
+        save_values(CANNY_FILE, {"low": low, "high": high})
+
+    tune(controls, preview, save, [view.widget])
+
+
 def main():
     parser = image_parser()
     parser.add_argument("--low", type=int)
@@ -39,6 +56,10 @@ def main():
     saved = load_values(CANNY_FILE, CANNY_DEFAULTS)
 
     blurred = gaussian_blur(to_gray(load_image(args.image), thresholds), blur["ksize"], blur["sigma_x10"] / 10)
+    if args.widgets:
+        show_notebook(blurred, blur["ksize"] | 1, saved)
+        return
+
     if args.inline:
         import matplotlib.pyplot as plt
 

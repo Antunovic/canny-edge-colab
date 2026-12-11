@@ -32,6 +32,42 @@ BLUR_DEFAULTS = {"ksize": 5, "sigma_x10": 0}
 CANNY_DEFAULTS = {"low": 50, "high": 150}
 
 
+def show_notebook(image, blurred, saved):
+    import ipywidgets as widgets
+
+    from notebook_ui import ImagePair, slider, tune
+
+    controls = {
+        "param1": slider("Canny high", max(1, saved["param1"]), 1, 255),
+        "param2": slider("Vote threshold", saved["param2"], 1, 200),
+        "radii": slider("Radius range (px)", (saved["min_r"], saved["max_r"]), 0, 300),
+        "min_dist": slider("Center spacing (px)", saved["min_dist"], 1, 300),
+    }
+    use_canny = widgets.Button(description="Use step 4 high", tooltip="Load the saved high threshold from step 4",
+                               layout=widgets.Layout(width="140px"))
+    use_canny.on_click(lambda _: setattr(controls["param1"], "value",
+                                         max(1, load_values(CANNY_FILE, CANNY_DEFAULTS)["high"])))
+    view = ImagePair(image, "Photo")
+
+    def hough_settings(settings):
+        min_r, max_r = settings["radii"]
+        return {"param1": settings["param1"], "param2": settings["param2"],
+                "min_r": min_r, "max_r": max_r, "min_dist": settings["min_dist"]}
+
+    def preview(settings):
+        params = hough_settings(settings)
+        circles = find_circles(blurred, **params)
+        left = image.copy()
+        draw_circles(left, circles)
+        param1 = params["param1"]
+        edges = cv2.Canny(blurred, param1 / 2, param1)
+        view.update_left(left, f"Circles found: {len(circles)}")
+        view.update(edges, f"Hough edge map (Canny {param1 / 2:g} / {param1})")
+
+    tune(controls, preview, lambda values: save_values(HOUGH_FILE, hough_settings(values)),
+         [view.widget], extra=[use_canny])
+
+
 def main():
     parser = image_parser()
     for name in ("param1", "param2", "min-r", "max-r", "min-dist"):
@@ -44,6 +80,10 @@ def main():
 
     image = load_image(args.image)
     blurred = gaussian_blur(to_gray(image, thresholds), blur["ksize"], blur["sigma_x10"] / 10)
+    if args.widgets:
+        show_notebook(image, blurred, saved)
+        return
+
     if args.inline:
         import matplotlib.pyplot as plt
 
